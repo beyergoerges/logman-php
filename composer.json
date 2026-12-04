@@ -1,0 +1,43 @@
+{
+    "name": "gregorbg/logman",
+    "description": "PSR-3 logger that sends log entries to a logman server",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "psr-3",
+        "logger",
+        "logman",
+        "symfony"
+    ],
+    "homepage": "https://github.com/beyergoerges/logman-php",
+    "require": {
+        "ext-curl": "*",
+        "ext-json": "*",
+        "php": ">=8.2",
+        "google/protobuf": "^5.36",
+        "psr/log": "^3.0",
+        "symfony/dependency-injection": "^6.3 || ^7.0 || ^8.0",
+        "symfony/service-contracts": "^3.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0 || ^12.0",
+        "symfony/config": "^6.3 || ^7.0 || ^8.0"
+    },
+    "suggest": {
+        "ext-protobuf": "Faster protobuf encoding than the pure-PHP google/protobuf runtime"
+    },
+    "autoload": {
+        "psr-4": {
+            "Logman\\": "src/",
+            "Logman\\Gen\\": "gen/Logman/Gen/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Logman\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
