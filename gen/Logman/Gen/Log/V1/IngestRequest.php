@@ -15,7 +15,8 @@ use Google\Protobuf\RepeatedField;
 class IngestRequest extends \Google\Protobuf\Internal\Message
 {
     /**
-     * The application the entries come from. Unset: the name of the API token.
+     * The application the entries come from. Unset: the name of the API token. With a browser
+     * grant, always the grant's app.
      *
      * Generated from protobuf field <code>string app = 1 [json_name = "app"];</code>
      */
@@ -34,7 +35,8 @@ class IngestRequest extends \Google\Protobuf\Internal\Message
      *     Optional. Data for populating the Message object.
      *
      *     @type string $app
-     *           The application the entries come from. Unset: the name of the API token.
+     *           The application the entries come from. Unset: the name of the API token. With a browser
+     *           grant, always the grant's app.
      *     @type \Logman\Gen\Log\V1\Entry[] $entries
      *           At most 1000 per call.
      * }
@@ -46,7 +48,8 @@ class IngestRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The application the entries come from. Unset: the name of the API token.
+     * The application the entries come from. Unset: the name of the API token. With a browser
+     * grant, always the grant's app.
      *
      * Generated from protobuf field <code>string app = 1 [json_name = "app"];</code>
      * @return string
@@ -57,7 +60,8 @@ class IngestRequest extends \Google\Protobuf\Internal\Message
     }
 
     /**
-     * The application the entries come from. Unset: the name of the API token.
+     * The application the entries come from. Unset: the name of the API token. With a browser
+     * grant, always the grant's app.
      *
      * Generated from protobuf field <code>string app = 1 [json_name = "app"];</code>
      * @param string $var

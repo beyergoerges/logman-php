@@ -35,13 +35,15 @@ final class SymfonyContainerTest extends TestCase
         $logger = $container->get(LoggerInterface::class);
         self::assertInstanceOf(LogmanLogger::class, $logger);
 
-        $endpoint = (new \ReflectionProperty(LogmanLogger::class, 'endpoint'))->getValue($logger);
+        $serverUrl = (new \ReflectionProperty(LogmanLogger::class, 'serverUrl'))->getValue($logger);
         $token = (new \ReflectionProperty(LogmanLogger::class, 'token'))->getValue($logger);
         $app = (new \ReflectionProperty(LogmanLogger::class, 'app'))->getValue($logger);
         $channel = (new \ReflectionProperty(LogmanLogger::class, 'channel'))->getValue($logger);
         $timeout = (new \ReflectionProperty(LogmanLogger::class, 'timeout'))->getValue($logger);
 
-        self::assertSame('https://logs.example.com/api/log.v1.LogService/Ingest', $endpoint);
+        self::assertSame('https://logs.example.com', $serverUrl);
+        // A value class, not a service.
+        self::assertFalse($container->has(\Logman\BrowserGrant::class));
         self::assertSame('lgm_from_env', $token);
         self::assertSame('shop', $app);
         self::assertNull($channel);

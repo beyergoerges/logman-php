@@ -6,6 +6,8 @@ namespace Logman;
 
 use Google\Protobuf\Struct;
 use Google\Protobuf\Timestamp;
+use Logman\Gen\Log\V1\CreateBrowserGrantRequest;
+use Logman\Gen\Log\V1\CreateBrowserGrantResponse;
 use Logman\Gen\Log\V1\Entry;
 use Logman\Gen\Log\V1\IngestRequest;
 use Logman\Gen\Log\V1\Level;
@@ -30,6 +32,9 @@ use Symfony\Contracts\Service\ResetInterface;
  * Entries of one request, job or other unit of work can share a trace (setTrace() or
  * withTrace()): the web interface shows all entries of a trace together.
  *
+ * browserGrant() gets a short-lived grant for a browser to send logs with (the TypeScript
+ * package), so pages never hold the API token.
+ *
  * In Symfony, the attributes make this the LoggerInterface service, configured by the
  * environment: LOGMAN_URL, LOGMAN_TOKEN and optionally LOGMAN_APP, LOGMAN_CHANNEL and
  * LOGMAN_TIMEOUT (seconds).
@@ -38,6 +43,7 @@ use Symfony\Contracts\Service\ResetInterface;
 class LogmanLogger extends AbstractLogger implements ResetInterface
 {
     public const INGEST_PATH = '/api/log.v1.LogService/Ingest';
+    public const GRANT_PATH = '/api/log.v1.LogService/CreateBrowserGrant';
 
     private const LEVELS = [
         LogLevel::EMERGENCY => Level::LEVEL_EMERGENCY,
@@ -66,7 +72,7 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
     private ?string $trace = null;
     /** The logger withTrace() was called on: it holds the buffer. */
     private ?self $root = null;
-    private readonly string $endpoint;
+    private readonly string $serverUrl;
     private readonly float $timeout;
 
     /**
@@ -88,7 +94,7 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
         #[Autowire(env: 'default::LOGMAN_TIMEOUT')]
         float|int|string|null $timeout = null,
     ) {
-        $this->endpoint = rtrim($serverUrl, '/') . self::INGEST_PATH;
+        $this->serverUrl = rtrim($serverUrl, '/');
         $this->timeout = (null === $timeout || '' === $timeout) ? 2.0 : max(0.1, (float) $timeout);
     }
 
@@ -160,6 +166,51 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
         return $traced;
     }
 
+    /**
+     * Gets a browser grant from the server: a short-lived credential for a browser to send
+     * logs with (the TypeScript package's grantUrl), so the page never holds the API token.
+     * Call it in an endpoint of your own and answer the result as JSON; decide there who may
+     * have one. The token has to be allowed to issue grants (web interface → API tokens),
+     * and this server has to be an allowed source. Unlike logging, this throws when it fails.
+     *
+     * @param string|null $subject          who the browser belongs to, e.g. a user id: stored and shown with its entries (better an id than an email)
+     * @param string|null $app              the app its entries are logged under (default: this logger's app, else the token's name)
+     * @param string|null $channel          pins the channel of its entries (default: the browser chooses)
+     * @param string|null $maxLevel         the most severe level it may send, a Psr\Log\LogLevel (default: error); more severe entries are stored at it
+     * @param int|null    $ttl              seconds the grant is valid, 60 to 3600 (default 900)
+     * @param int|null    $entriesPerMinute entries it may send a minute, 1 to 1000 (default 60); more are dropped
+     *
+     * @throws InvalidArgumentException for an unknown level
+     * @throws \RuntimeException        when the server refuses or can't be reached
+     */
+    public function browserGrant(
+        ?string $subject = null,
+        ?string $app = null,
+        ?string $channel = null,
+        ?string $maxLevel = null,
+        ?int $ttl = null,
+        ?int $entriesPerMinute = null,
+    ): BrowserGrant {
+        if (null !== $maxLevel && !isset(self::LEVELS[$maxLevel])) {
+            throw new InvalidArgumentException(sprintf('Unknown log level "%s".', $maxLevel));
+        }
+        $request = (new CreateBrowserGrantRequest())
+            ->setApp($app ?? $this->app ?? '')
+            ->setChannel($channel ?? '')
+            ->setMaxLevel(null === $maxLevel ? Level::LEVEL_UNSPECIFIED : self::LEVELS[$maxLevel])
+            ->setSubject($subject ?? '')
+            ->setTtlSeconds($ttl ?? 0)
+            ->setEntriesPerMinute($entriesPerMinute ?? 0);
+        $response = new CreateBrowserGrantResponse();
+        $response->mergeFromString($this->post(self::GRANT_PATH, $request->serializeToString()));
+        $expiresAt = $response->getExpiresAt();
+        if ('' === $response->getGrant() || null === $expiresAt) {
+            throw new \RuntimeException('logman answered no browser grant');
+        }
+
+        return new BrowserGrant($response->getGrant(), \DateTimeImmutable::createFromMutable($expiresAt->toDateTime()));
+    }
+
     /** Sends the buffered entries. */
     public function flush(): void
     {
@@ -199,8 +250,17 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
      */
     protected function send(IngestRequest $request): void
     {
-        $body = $request->serializeToString();
-        $ch = curl_init($this->endpoint);
+        $this->post(self::INGEST_PATH, $request->serializeToString());
+    }
+
+    /**
+     * POSTs a binary protobuf message to a procedure of the server and returns the answer's
+     * body. Throws when the server doesn't answer 200.
+     */
+    protected function post(string $path, string $body): string
+    {
+        $endpoint = $this->serverUrl . $path;
+        $ch = curl_init($endpoint);
         if (false === $ch) {
             throw new \RuntimeException('curl_init failed');
         }
@@ -221,14 +281,16 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
         $response = curl_exec($ch);
         $status = (int) curl_getinfo($ch, \CURLINFO_RESPONSE_CODE);
         $error = curl_error($ch);
-        if (false === $response) {
-            throw new \RuntimeException(sprintf('%s: %s', $this->endpoint, $error));
+        if (false === $response || !\is_string($response)) {
+            throw new \RuntimeException(sprintf('%s: %s', $endpoint, $error));
         }
         if (200 !== $status) {
             // Connect sends errors of unary calls as JSON, whatever the request's encoding.
-            $detail = \is_string($response) ? (json_decode($response, true)['message'] ?? $response) : '';
-            throw new \RuntimeException(sprintf('%s answered %d: %s', $this->endpoint, $status, \is_string($detail) ? $detail : ''));
+            $detail = json_decode($response, true)['message'] ?? $response;
+            throw new \RuntimeException(sprintf('%s answered %d: %s', $endpoint, $status, \is_string($detail) ? trim($detail) : ''));
         }
+
+        return $response;
     }
 
     /**

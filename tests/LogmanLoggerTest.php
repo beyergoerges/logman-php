@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace Logman\Tests;
 
+use Google\Protobuf\Timestamp;
+use Logman\BrowserGrant;
+use Logman\Gen\Log\V1\CreateBrowserGrantRequest;
+use Logman\Gen\Log\V1\CreateBrowserGrantResponse;
 use Logman\Gen\Log\V1\IngestRequest;
+use Logman\Gen\Log\V1\Level;
 use Logman\LogmanLogger;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\InvalidArgumentException;
@@ -90,6 +95,79 @@ final class LogmanLoggerTest extends TestCase
         $job->error('urgent from the job');
         self::assertCount(2, $logger->bodies);
         self::assertSame('job-9', $logger->bodies[1]['entries'][0]['trace']);
+    }
+
+    /** @return LogmanLogger&object{calls: list<array{path: string, request: CreateBrowserGrantRequest}>, fail: ?string} */
+    private function grantingLogger(?string $app = 'shop'): LogmanLogger
+    {
+        return new class('http://logs.test/', 'lgm_test', $app) extends LogmanLogger {
+            /** @var list<array{path: string, request: CreateBrowserGrantRequest}> */
+            public array $calls = [];
+            public ?string $fail = null;
+
+            /** Answers like the server, recording the request. */
+            protected function post(string $path, string $body): string
+            {
+                if (null !== $this->fail) {
+                    throw new \RuntimeException($this->fail);
+                }
+                $request = new CreateBrowserGrantRequest();
+                $request->mergeFromString($body);
+                $this->calls[] = ['path' => $path, 'request' => $request];
+
+                return (new CreateBrowserGrantResponse())
+                    ->setGrant('lgg_issued')
+                    ->setExpiresAt((new Timestamp())->setSeconds(1796732100)->setNanos(250_000_000))
+                    ->serializeToString();
+            }
+        };
+    }
+
+    public function testBrowserGrant(): void
+    {
+        $logger = $this->grantingLogger();
+        $grant = $logger->browserGrant(subject: 'user-42', channel: 'web', maxLevel: 'warning', ttl: 600, entriesPerMinute: 30);
+
+        self::assertSame(LogmanLogger::GRANT_PATH, $logger->calls[0]['path']);
+        $request = $logger->calls[0]['request'];
+        self::assertSame(['shop', 'web', Level::LEVEL_WARNING, 'user-42', 600, 30], [
+            $request->getApp(), $request->getChannel(), $request->getMaxLevel(),
+            $request->getSubject(), $request->getTtlSeconds(), $request->getEntriesPerMinute(),
+        ]);
+        self::assertInstanceOf(BrowserGrant::class, $grant);
+        self::assertSame('lgg_issued', $grant->grant);
+        self::assertSame(
+            '{"grant":"lgg_issued","expiresAt":"2026-12-08T12:15:00.250Z"}',
+            json_encode($grant),
+        );
+
+        // Unset options are left to the server.
+        $logger->browserGrant(app: 'shop-web');
+        $request = $logger->calls[1]['request'];
+        self::assertSame(['shop-web', '', Level::LEVEL_UNSPECIFIED, '', 0, 0], [
+            $request->getApp(), $request->getChannel(), $request->getMaxLevel(),
+            $request->getSubject(), $request->getTtlSeconds(), $request->getEntriesPerMinute(),
+        ]);
+        // Without an app of its own, the server uses the token's name.
+        $withoutApp = $this->grantingLogger(null);
+        $withoutApp->browserGrant();
+        self::assertSame('', $withoutApp->calls[0]['request']->getApp());
+    }
+
+    public function testBrowserGrantFailuresThrow(): void
+    {
+        $logger = $this->grantingLogger();
+        try {
+            $logger->browserGrant(maxLevel: 'verbose');
+            self::fail('accepted an unknown level');
+        } catch (InvalidArgumentException) {
+        }
+        self::assertSame([], $logger->calls);
+
+        $logger->fail = 'http://logs.test/api/log.v1.LogService/CreateBrowserGrant answered 403: may not issue browser grants';
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('may not issue browser grants');
+        $logger->browserGrant();
     }
 
     public function testInterpolatesAndNormalizesContext(): void

@@ -2,7 +2,8 @@
 
 A PSR-3 logger (`Psr\Log\AbstractLogger`) that sends log entries to a logman server: a
 small log server with a web interface, which receives entries over connect-rpc
-(`log.v1.LogService/Ingest`) authenticated with API tokens.
+(`log.v1.LogService/Ingest`) authenticated with API tokens. It also gets
+[browser grants](#browser-grants) for your web pages to send logs with.
 
 ```sh
 composer require gregorbg/logman
@@ -67,6 +68,69 @@ $job->warning('Row {row} skipped', ['row' => 17]);
 workers) clears it. `withTrace()` returns a logger whose entries have that trace and are sent
 together with the original's; the original keeps its own trace. Without a trace nothing
 changes: entries are sent exactly as before.
+
+## Browser grants
+
+Web pages log with the TypeScript package (`@gregorbg/logman`), but shouldn't hold an API token,
+which anyone could copy from the page. Instead, your backend gets a short-lived browser grant
+for each browser and hands it to the page, which sends logs with it. Your endpoint decides who
+gets one; the grant fixes the app, the most severe level and how many entries a minute the page
+may send. See [Browser grants](../../README.md#browser-grants) for the details, and what to do on
+public sites.
+
+First allow the token to issue grants: web interface → *API tokens* → *Browser grants*. Then
+answer grants from an endpoint, here with Symfony:
+
+```php
+use App\Entity\User;
+use Logman\LogmanLogger;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\CurrentUser;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
+
+final class LogmanGrantController extends AbstractController
+{
+    #[Route('/logman-grant', methods: ['GET'])]
+    #[IsGranted('IS_AUTHENTICATED')]
+    public function __invoke(#[CurrentUser] User $user, LogmanLogger $logman): JsonResponse
+    {
+        $grant = $logman->browserGrant(subject: (string) $user->getId(), app: 'shop-web');
+
+        // {"grant":"lgg_…","expiresAt":"…"}: what the TypeScript package's grantUrl expects.
+        return new JsonResponse($grant, headers: ['Cache-Control' => 'no-store']);
+    }
+}
+```
+
+or without a framework:
+
+```php
+header('Cache-Control: no-store');
+if (!isset($_SESSION['user_id'])) {
+    http_response_code(401);
+    exit;
+}
+header('Content-Type: application/json');
+echo json_encode($logger->browserGrant(subject: (string) $_SESSION['user_id'], app: 'shop-web'));
+```
+
+In the page: `new LogmanLogger({ url: "https://logs.example.com", grantUrl: "/logman-grant" })`.
+
+`browserGrant()` takes, all optional:
+
+| Parameter | Default | |
+|---|---|---|
+| `subject` | none | Who the browser belongs to, e.g. a user id: stored and shown with its entries |
+| `app` | the logger's app, else the token's name | The app its entries are logged under |
+| `channel` | the page's | Pins the channel of its entries |
+| `maxLevel` | `LogLevel::ERROR` | More severe entries are stored at this level |
+| `ttl` | 900 | Seconds the grant is valid, 60 to 3600 |
+| `entriesPerMinute` | 60 | 1 to 1000; more are dropped |
+
+Unlike logging, it throws a `RuntimeException` when the server refuses (the token may not issue
+grants, this server isn't an allowed source, …) or can't be reached.
 
 ## Behaviour
 

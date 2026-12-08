@@ -15,6 +15,9 @@ use Google\Protobuf\RepeatedField;
 class IngestResponse extends \Google\Protobuf\Internal\Message
 {
     /**
+     * How many entries were stored: all of them, except when a browser grant's rate limit
+     * dropped the rest (the first ones are kept).
+     *
      * Generated from protobuf field <code>int32 accepted = 1 [json_name = "accepted"];</code>
      */
     protected $accepted = 0;
@@ -26,6 +29,8 @@ class IngestResponse extends \Google\Protobuf\Internal\Message
      *     Optional. Data for populating the Message object.
      *
      *     @type int $accepted
+     *           How many entries were stored: all of them, except when a browser grant's rate limit
+     *           dropped the rest (the first ones are kept).
      * }
      */
     public function __construct($data = null)
@@ -35,6 +40,9 @@ class IngestResponse extends \Google\Protobuf\Internal\Message
     }
 
     /**
+     * How many entries were stored: all of them, except when a browser grant's rate limit
+     * dropped the rest (the first ones are kept).
+     *
      * Generated from protobuf field <code>int32 accepted = 1 [json_name = "accepted"];</code>
      * @return int
      */
@@ -44,6 +52,9 @@ class IngestResponse extends \Google\Protobuf\Internal\Message
     }
 
     /**
+     * How many entries were stored: all of them, except when a browser grant's rate limit
+     * dropped the rest (the first ones are kept).
+     *
      * Generated from protobuf field <code>int32 accepted = 1 [json_name = "accepted"];</code>
      * @param int $var
      * @return $this
