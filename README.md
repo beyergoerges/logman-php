@@ -49,6 +49,25 @@ $logger = new Logman\LogmanLogger('https://logs.example.com', 'lgm_…', app: 's
 $logger->error('Checkout failed for order {id}', ['id' => 42, 'exception' => $e]);
 ```
 
+## Traces
+
+A trace groups the entries of one request, job or other unit of work: the web interface shows
+all entries of a trace when you click its badge. Use a request id, an OpenTelemetry trace id
+or any other string (at most 200 bytes).
+
+```php
+$logger->setTrace($request->headers->get('X-Request-Id')); // entries from now on
+$logger->info('Checkout started');
+
+$job = $logger->withTrace('import-' . $importId); // a logger for one job
+$job->warning('Row {row} skipped', ['row' => 17]);
+```
+
+`setTrace()` applies to what is logged afterwards; `reset()` (between requests in Symfony
+workers) clears it. `withTrace()` returns a logger whose entries have that trace and are sent
+together with the original's; the original keeps its own trace. Without a trace nothing
+changes: entries are sent exactly as before.
+
 ## Behaviour
 
 - Requests are built from message classes generated from the server's proto files

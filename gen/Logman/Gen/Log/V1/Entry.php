@@ -40,6 +40,14 @@ class Entry extends \Google\Protobuf\Internal\Message
      * Generated from protobuf field <code>string channel = 5 [json_name = "channel"];</code>
      */
     protected $channel = '';
+    /**
+     * Optional: groups the entries of one request, job or other unit of work (e.g. a request
+     * id or an OpenTelemetry trace id); the web interface shows all entries of a trace
+     * together. At most 200 bytes.
+     *
+     * Generated from protobuf field <code>string trace = 6 [json_name = "trace"];</code>
+     */
+    protected $trace = '';
 
     /**
      * Constructor.
@@ -55,6 +63,10 @@ class Entry extends \Google\Protobuf\Internal\Message
      *     @type \Google\Protobuf\Struct $context
      *     @type string $channel
      *           Optional sub-division of an app, e.g. a Monolog channel.
+     *     @type string $trace
+     *           Optional: groups the entries of one request, job or other unit of work (e.g. a request
+     *           id or an OpenTelemetry trace id); the web interface shows all entries of a trace
+     *           together. At most 200 bytes.
      * }
      */
     public function __construct($data = null)
@@ -199,6 +211,36 @@ class Entry extends \Google\Protobuf\Internal\Message
     {
         GPBUtil::checkString($var, true);
         $this->channel = $var;
+
+        return $this;
+    }
+
+    /**
+     * Optional: groups the entries of one request, job or other unit of work (e.g. a request
+     * id or an OpenTelemetry trace id); the web interface shows all entries of a trace
+     * together. At most 200 bytes.
+     *
+     * Generated from protobuf field <code>string trace = 6 [json_name = "trace"];</code>
+     * @return string
+     */
+    public function getTrace()
+    {
+        return $this->trace;
+    }
+
+    /**
+     * Optional: groups the entries of one request, job or other unit of work (e.g. a request
+     * id or an OpenTelemetry trace id); the web interface shows all entries of a trace
+     * together. At most 200 bytes.
+     *
+     * Generated from protobuf field <code>string trace = 6 [json_name = "trace"];</code>
+     * @param string $var
+     * @return $this
+     */
+    public function setTrace(string $var)
+    {
+        GPBUtil::checkString($var, true);
+        $this->trace = $var;
 
         return $this;
     }

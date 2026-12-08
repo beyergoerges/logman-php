@@ -27,6 +27,9 @@ use Symfony\Contracts\Service\ResetInterface;
  * workers) and when the process ends. Sending never throws: if the server can't be
  * reached, the failure goes to PHP's error_log and the entries are dropped.
  *
+ * Entries of one request, job or other unit of work can share a trace (setTrace() or
+ * withTrace()): the web interface shows all entries of a trace together.
+ *
  * In Symfony, the attributes make this the LoggerInterface service, configured by the
  * environment: LOGMAN_URL, LOGMAN_TOKEN and optionally LOGMAN_APP, LOGMAN_CHANNEL and
  * LOGMAN_TIMEOUT (seconds).
@@ -60,6 +63,9 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
     private array $buffer = [];
     private bool $shutdownRegistered = false;
     private bool $sending = false;
+    private ?string $trace = null;
+    /** The logger withTrace() was called on: it holds the buffer. */
+    private ?self $root = null;
     private readonly string $endpoint;
     private readonly float $timeout;
 
@@ -111,20 +117,57 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
         if (null !== $this->channel && '' !== $this->channel) {
             $entry->setChannel($this->channel);
         }
-        $this->buffer[] = $entry;
+        if (null !== $this->trace) {
+            $entry->setTrace($this->trace);
+        }
+        $batch = $this->root ?? $this;
+        $batch->buffer[] = $entry;
 
-        if (!$this->shutdownRegistered) {
-            $this->shutdownRegistered = true;
-            register_shutdown_function($this->flush(...));
+        if (!$batch->shutdownRegistered) {
+            $batch->shutdownRegistered = true;
+            register_shutdown_function($batch->flush(...));
         }
-        if (\count($this->buffer) >= self::BATCH_SIZE || \in_array($level, self::URGENT, true)) {
-            $this->flush();
+        if (\count($batch->buffer) >= self::BATCH_SIZE || \in_array($level, self::URGENT, true)) {
+            $batch->flush();
         }
+    }
+
+    /**
+     * The trace of the entries logged from now on: e.g. a request id or an OpenTelemetry
+     * trace id; null or '' for none. reset() clears it (Symfony calls it between requests).
+     */
+    public function setTrace(?string $trace): void
+    {
+        $this->trace = (null === $trace || '' === $trace) ? null : $trace;
+    }
+
+    public function getTrace(): ?string
+    {
+        return $this->trace;
+    }
+
+    /**
+     * A logger whose entries have this trace; it sends them together with this logger's
+     * (same batches, same settings). This logger's own trace stays as it is.
+     */
+    public function withTrace(?string $trace): static
+    {
+        $traced = clone $this;
+        $traced->root = $this->root ?? $this;
+        $traced->buffer = [];
+        $traced->setTrace($trace);
+
+        return $traced;
     }
 
     /** Sends the buffered entries. */
     public function flush(): void
     {
+        if (null !== $this->root) {
+            $this->root->flush();
+
+            return;
+        }
         if ([] === $this->buffer || $this->sending) {
             return;
         }
@@ -144,9 +187,11 @@ class LogmanLogger extends AbstractLogger implements ResetInterface
         }
     }
 
+    /** Sends the buffered entries and clears the trace. */
     public function reset(): void
     {
         $this->flush();
+        $this->trace = null;
     }
 
     /**

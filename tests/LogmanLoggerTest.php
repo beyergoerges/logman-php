@@ -60,6 +60,38 @@ final class LogmanLoggerTest extends TestCase
         self::assertCount(1, $logger->bodies);
     }
 
+    public function testTraces(): void
+    {
+        $logger = $this->logger();
+        $logger->info('without');
+        $logger->setTrace('req-1');
+        $logger->info('first request');
+        $job = $logger->withTrace('job-9');
+        $job->info('in the job');
+        $logger->info('first request again');
+        $logger->setTrace('');
+        $logger->info('without again');
+        self::assertSame([], $logger->bodies);
+        $job->flush();
+
+        self::assertCount(1, $logger->bodies);
+        $entries = $logger->bodies[0]['entries'];
+        self::assertSame(
+            [null, 'req-1', 'job-9', 'req-1', null],
+            array_map(static fn (array $e): ?string => $e['trace'] ?? null, $entries),
+        );
+        self::assertSame('job-9', $job->getTrace());
+        self::assertNull($logger->getTrace());
+
+        $logger->setTrace('req-2');
+        $logger->reset();
+        self::assertNull($logger->getTrace());
+
+        $job->error('urgent from the job');
+        self::assertCount(2, $logger->bodies);
+        self::assertSame('job-9', $logger->bodies[1]['entries'][0]['trace']);
+    }
+
     public function testInterpolatesAndNormalizesContext(): void
     {
         $logger = $this->logger(channel: 'http');
